@@ -5,6 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/stephane-d/sgdk:latest
+      options: --user root
     steps:
       - uses: actions/checkout@v4
       - name: Compile ROM
