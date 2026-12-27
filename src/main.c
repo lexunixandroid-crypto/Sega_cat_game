@@ -52,25 +52,25 @@ void load_stage(u8 stage) {
         bg_map = NULL;
     }
 
+    VDP_setScrollingMode(HSCROLL_PLANE, VSCROLL_PLANE);
     VDP_setHorizontalScroll(BG_B, 0);
+    VDP_setVerticalScroll(BG_B, 0);
     VDP_clearPlane(BG_B, TRUE);
 
     if (stage == 0) {
         level_length = 960;
-        PAL_setPalette(PAL0, pal_city.data, DMA);
-        VDP_loadTileSet(&ts_city, TILE_USER_INDEX, DMA);
+        PAL_setPalette(PAL0, pal_city.data, CPU);
+        VDP_loadTileSet(&ts_city, TILE_USER_INDEX, CPU);
         bg_map = MAP_create(&map_city, BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX));
         MAP_scrollTo(bg_map, 0, 0);
     } else if (stage == 1) {
         level_length = 1280;
-        PAL_setPalette(PAL0, bg_shop.palette->data, DMA);
-        VDP_drawImageEx(BG_B, &bg_shop, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, TRUE);
-        VDP_drawImageEx(BG_B, &bg_shop, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 40, 0, FALSE, TRUE);
+        PAL_setPalette(PAL0, bg_shop.palette->data, CPU);
+        VDP_drawImageEx(BG_B, &bg_shop, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, CPU);
     } else {
         level_length = 1280;
-        PAL_setPalette(PAL0, bg_yokohama.palette->data, DMA);
-        VDP_drawImageEx(BG_B, &bg_yokohama, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, TRUE);
-        VDP_drawImageEx(BG_B, &bg_yokohama, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 40, 0, FALSE, TRUE);
+        PAL_setPalette(PAL0, bg_yokohama.palette->data, CPU);
+        VDP_drawImageEx(BG_B, &bg_yokohama, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, CPU);
     }
 }
 
@@ -114,12 +114,13 @@ void spawn_enemy(u8 type, s16 y) {
 
 int main() {
     VDP_setScreenWidth320();
-    VDP_setPlaneSize(128, 32, TRUE);
+    // Standard 64x32 plane size (512x256) required by SGDK MAP_scrollTo!
+    VDP_setPlaneSize(64, 32, TRUE);
     SPR_initEx(256);
 
-    PAL_setPalette(PAL1, spr_cat.palette->data, DMA);
-    PAL_setPalette(PAL2, spr_proj.palette->data, DMA);
-    PAL_setPalette(PAL3, spr_clerk.palette->data, DMA);
+    PAL_setPalette(PAL1, spr_cat.palette->data, CPU);
+    PAL_setPalette(PAL2, spr_proj.palette->data, CPU);
+    PAL_setPalette(PAL3, spr_clerk.palette->data, CPU);
     load_stage(0);
 
     player = SPR_addSprite(&spr_cat, px, py, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
@@ -197,7 +198,7 @@ int main() {
         if (current_stage == 0 && bg_map != NULL) {
             MAP_scrollTo(bg_map, camera_x, 0);
         } else {
-            VDP_setHorizontalScroll(BG_B, -(camera_x & 319));
+            VDP_setHorizontalScroll(BG_B, -(camera_x & 511));
         }
 
         if (action_lock > 0) {
