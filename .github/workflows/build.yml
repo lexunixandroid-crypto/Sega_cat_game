@@ -1,0 +1,16 @@
+name: Build Sega Mega Drive ROM
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/stephane-d/sgdk:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile ROM
+        run: make
+      - name: Upload ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cat-rocker-megadrive-rom
+          path: out/rom.bin
