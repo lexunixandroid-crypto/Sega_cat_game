@@ -3,7 +3,6 @@
 
 #define MAX_BULLETS 8
 #define MAX_ENEMIES 6
-#define LEVEL_LENGTH 1600
 
 #define ANIM_IDLE  0
 #define ANIM_RUN   1
@@ -25,84 +24,33 @@ typedef struct {
     s16 vx;
     u8 type;
     u8 timer;
-    u8 hurt_timer;
     bool active;
 } Enemy;
 
 Sprite* player;
 s16 px = 36, py = 136;
-s16 camera_x = 0;
-s16 hp = 100;
-u16 invuln_timer = 0;
 bool facing_left = FALSE;
 u8 current_anim = ANIM_IDLE;
 u8 anim_frame = 0;
 u8 anim_tick = 0;
 u8 action_lock = 0;
 u8 current_stage = 0;
-bool is_paused = FALSE;
-
-u16 stage_palette[64];
-u16 dim_palette[64];
 
 Bullet bullets[MAX_BULLETS];
 Enemy enemies[MAX_ENEMIES];
 
-void update_hud() {
-    char buf[32];
-    if (hp < 0) hp = 0;
-    sprintf(buf, "HP: %3d%%  LVL:%d/3", hp, current_stage + 1);
-    VDP_setTextPalette(PAL1);
-    VDP_drawText(buf, 1, 1);
-}
-
-void build_dim_palette() {
-    for (u8 i = 0; i < 64; i++) {
-        u16 c = stage_palette[i];
-        u16 r = (c & 0x000E) >> 1;
-        u16 g = (c & 0x00E0) >> 1;
-        u16 b = (c & 0x0E00) >> 1;
-        dim_palette[i] = (b & 0x0E00) | (g & 0x00E0) | (r & 0x000E);
-    }
-    // Bright red in PAL1 index 15 for PAUSE text
-    dim_palette[16 + 15] = 0x000E;
-}
-
-void clear_entities() {
-    for (u8 i = 0; i < MAX_BULLETS; i++) {
-        bullets[i].active = FALSE;
-        if (bullets[i].spr) SPR_setVisibility(bullets[i].spr, HIDDEN);
-    }
-    for (u8 i = 0; i < MAX_ENEMIES; i++) {
-        enemies[i].active = FALSE;
-        if (enemies[i].spr) {
-            SPR_releaseSprite(enemies[i].spr);
-            enemies[i].spr = NULL;
-        }
-    }
-}
-
 void load_stage(u8 stage) {
-    clear_entities();
-    camera_x = 0;
-    px = 36;
-    py = 136;
-    VDP_setHorizontalScroll(BG_B, 0);
     VDP_clearPlane(BG_B, TRUE);
-    VDP_clearPlane(BG_A, TRUE);
-
-    const Image* bg_img = &bg_city;
-    if (stage == 1) bg_img = &bg_shop;
-    else if (stage >= 2) bg_img = &bg_yokohama;
-
-    memcpy(&stage_palette[0], bg_img->palette->data, 16 * sizeof(u16));
-    PAL_setPalette(PAL0, bg_img->palette->data, DMA);
-
-    // Draw background twice horizontally (40 + 40 = 80 tiles) for seamless scrolling
-    VDP_drawImageEx(BG_B, bg_img, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, TRUE);
-    VDP_drawImageEx(BG_B, bg_img, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 40, 0, FALSE, TRUE);
-
-    update_hud();
+    if (stage == 0) {
+        PAL_setPalette(PAL0, bg_city.palette->data, DMA);
+        VDP_drawImageEx(BG_B, &bg_city, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, TRUE);
+    } else if (stage == 1) {
+        PAL_setPalette(PAL0, bg_shop.palette->data, DMA);
+        VDP_drawImageEx(BG_B, &bg_shop, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, TRUE);
+    } else {
+        PAL_setPalette(PAL0, bg_yokohama.palette->data, DMA);
+        VDP_drawImageEx(BG_B, &bg_yokohama, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX), 0, 0, FALSE, TRUE);
+    }
 }
 
 void spawn_bullet(u8 type) {
@@ -126,55 +74,30 @@ void spawn_enemy(u8 type, s16 y) {
     for (u8 i = 0; i < MAX_ENEMIES; i++) {
         if (!enemies[i].active) {
             enemies[i].active = TRUE;
-            enemies[i].x = 320;
+            enemies[i].x = 310;
             enemies[i].y = y;
             enemies[i].vx = (type == 0) ? -2 : -1;
             enemies[i].type = type;
             enemies[i].timer = 0;
-            enemies[i].hurt_timer = 0;
             if (enemies[i].spr) SPR_releaseSprite(enemies[i].spr);
             if (type == 0) {
-                enemies[i].spr = SPR_addSprite(&spr_pick, 320, y, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
+                enemies[i].spr = SPR_addSprite(&spr_pick, 310, y, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
                 SPR_setFrame(enemies[i].spr, random() & 3);
             } else {
-                enemies[i].spr = SPR_addSprite(&spr_clerk, 320, y, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
+                enemies[i].spr = SPR_addSprite(&spr_clerk, 310, y, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
             }
             break;
         }
     }
 }
 
-bool check_overlap(s16 ax1, s16 ay1, s16 ax2, s16 ay2, s16 bx1, s16 by1, s16 bx2, s16 by2) {
-    return (ax1 < bx2) && (ax2 > bx1) && (ay1 < by2) && (ay2 > by1);
-}
-
-void damage_player(s16 dmg) {
-    if (invuln_timer > 0) return;
-    hp -= dmg;
-    invuln_timer = 45;
-    if (hp <= 0) {
-        hp = 100;
-        current_stage = 0;
-        load_stage(current_stage);
-    } else {
-        update_hud();
-    }
-}
-
 int main() {
     VDP_setScreenWidth320();
-    VDP_setPlaneSize(128, 32, TRUE);
     SPR_init();
 
-    memcpy(&stage_palette[16], spr_cat.palette->data, 16 * sizeof(u16));
-    memcpy(&stage_palette[32], spr_proj.palette->data, 16 * sizeof(u16));
-    memcpy(&stage_palette[48], spr_clerk.palette->data, 16 * sizeof(u16));
-    stage_palette[16 + 15] = 0x0EEE;
-
-    PAL_setPalette(PAL1, &stage_palette[16], DMA);
-    PAL_setPalette(PAL2, &stage_palette[32], DMA);
-    PAL_setPalette(PAL3, &stage_palette[48], DMA);
-
+    PAL_setPalette(PAL1, spr_cat.palette->data, DMA);
+    PAL_setPalette(PAL2, spr_proj.palette->data, DMA);
+    PAL_setPalette(PAL3, spr_clerk.palette->data, DMA);
     load_stage(0);
 
     player = SPR_addSprite(&spr_cat, px, py, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
@@ -187,63 +110,21 @@ int main() {
     }
 
     u16 spawn_clock = 0;
-    u16 prev_joy = 0;
 
     while(1) {
         u16 joy = JOY_readJoypad(JOY_1);
-        u16 pressed = joy & ~prev_joy;
-        prev_joy = joy;
-
-        if (pressed & BUTTON_START) {
-            is_paused = !is_paused;
-            if (is_paused) {
-                build_dim_palette();
-                PAL_setPalette(PAL0, &dim_palette[0], DMA);
-                PAL_setPalette(PAL1, &dim_palette[16], DMA);
-                PAL_setPalette(PAL2, &dim_palette[32], DMA);
-                PAL_setPalette(PAL3, &dim_palette[48], DMA);
-                VDP_setTextPalette(PAL1);
-                VDP_drawText("PAUSE", 17, 13);
-            } else {
-                PAL_setPalette(PAL0, &stage_palette[0], DMA);
-                PAL_setPalette(PAL1, &stage_palette[16], DMA);
-                PAL_setPalette(PAL2, &stage_palette[32], DMA);
-                PAL_setPalette(PAL3, &stage_palette[48], DMA);
-                VDP_clearText(17, 13, 5);
-                update_hud();
-            }
-        }
-
-        if (is_paused) {
-            SYS_doVBlankProcess();
-            continue;
-        }
-
         bool moving = FALSE;
-        s16 scroll_delta = 0;
 
         if (action_lock == 0) {
-            if (joy & BUTTON_LEFT) {
+            if (joy & BUTTON_LEFT && px > 4) {
+                px -= 2;
                 moving = TRUE;
                 facing_left = TRUE;
-                if (px > 16) {
-                    px -= 2;
-                } else if (camera_x > 0) {
-                    camera_x -= 2;
-                    scroll_delta = 2;
-                }
             }
-            if (joy & BUTTON_RIGHT) {
+            if (joy & BUTTON_RIGHT && px < 236) {
+                px += 2;
                 moving = TRUE;
                 facing_left = FALSE;
-                if (px < 150) {
-                    px += 2;
-                } else if (camera_x < LEVEL_LENGTH) {
-                    camera_x += 2;
-                    scroll_delta = -2;
-                } else {
-                    px += 2;
-                }
             }
             if (joy & BUTTON_UP && py > 106) {
                 py -= 2;
@@ -271,24 +152,22 @@ int main() {
                 anim_tick = 0;
                 action_lock = 15;
                 spawn_bullet(1);
+            } else if (joy & BUTTON_START) {
+                current_stage = (current_stage + 1) % 3;
+                load_stage(current_stage);
+                waitMs(200);
             }
         }
-
-        // Next stage transition when reaching right edge at end of scroll
-        if (camera_x >= LEVEL_LENGTH && px >= 250) {
-            current_stage = (current_stage + 1) % 3;
-            load_stage(current_stage);
-        }
-
-        VDP_setHorizontalScroll(BG_B, -(camera_x & 319));
 
         if (action_lock > 0) {
             action_lock--;
             anim_tick++;
             if (current_anim == ANIM_SMASH) {
+                // 4 frames across 20 ticks (5 ticks per frame)
                 anim_frame = (20 - action_lock) / 5;
                 if (anim_frame > 3) anim_frame = 3;
             } else if (current_anim == ANIM_SHOOT) {
+                // 3 frames across 15 ticks (5 ticks per frame)
                 anim_frame = (15 - action_lock) / 5;
                 if (anim_frame > 2) anim_frame = 2;
             }
@@ -314,112 +193,51 @@ int main() {
             }
         }
 
-        if (invuln_timer > 0) {
-            invuln_timer--;
-            SPR_setVisibility(player, (invuln_timer & 2) ? HIDDEN : VISIBLE);
-        } else {
-            SPR_setVisibility(player, VISIBLE);
-        }
-
         SPR_setHFlip(player, facing_left);
         SPR_setAnimAndFrame(player, current_anim, anim_frame);
         SPR_setPosition(player, px, py);
 
-        // Update bullets & bullet-enemy collisions
         for (u8 i = 0; i < MAX_BULLETS; i++) {
-            if (!bullets[i].active) continue;
-            bullets[i].x += bullets[i].vx + scroll_delta;
-            bullets[i].anim_tick++;
-
-            if (bullets[i].type == 0) {
-                SPR_setFrame(bullets[i].spr, (bullets[i].anim_tick >> 3) & 1);
-            } else {
-                u8 wframe = 2 + (bullets[i].anim_tick / 5);
-                if (wframe > 4) wframe = 4;
-                SPR_setFrame(bullets[i].spr, wframe);
-            }
-
-            bool hit = FALSE;
-            for (u8 j = 0; j < MAX_ENEMIES; j++) {
-                if (!enemies[j].active) continue;
-                s16 ew = (enemies[j].type == 0) ? 16 : 48;
-                s16 eh = (enemies[j].type == 0) ? 16 : 44;
-                if (check_overlap(bullets[i].x, bullets[i].y, bullets[i].x + 20, bullets[i].y + 14,
-                                  enemies[j].x + 4, enemies[j].y + 4, enemies[j].x + ew, enemies[j].y + eh)) {
-                    hit = TRUE;
-                    enemies[j].active = FALSE;
-                    SPR_releaseSprite(enemies[j].spr);
-                    enemies[j].spr = NULL;
-                    break;
+            if (bullets[i].active) {
+                bullets[i].x += bullets[i].vx;
+                bullets[i].anim_tick++;
+                if (bullets[i].type == 0) {
+                    // Alternate single note (0) and double note (1)
+                    SPR_setFrame(bullets[i].spr, (bullets[i].anim_tick >> 3) & 1);
+                } else {
+                    // Grow wave: small (2) -> medium (3) -> big blast (4)
+                    u8 wframe = 2 + (bullets[i].anim_tick / 5);
+                    if (wframe > 4) wframe = 4;
+                    SPR_setFrame(bullets[i].spr, wframe);
                 }
-            }
-
-            if (hit || bullets[i].x > 328 || bullets[i].x < -24) {
-                bullets[i].active = FALSE;
-                SPR_setVisibility(bullets[i].spr, HIDDEN);
-            } else {
-                SPR_setPosition(bullets[i].spr, bullets[i].x, bullets[i].y);
+                if (bullets[i].x > 328 || bullets[i].x < -24) {
+                    bullets[i].active = FALSE;
+                    SPR_setVisibility(bullets[i].spr, HIDDEN);
+                } else {
+                    SPR_setPosition(bullets[i].spr, bullets[i].x, bullets[i].y);
+                }
             }
         }
 
-        // Spawn enemies
         spawn_clock++;
-        if (spawn_clock % 85 == 0) spawn_enemy(0, 128 + (random() % 42));
-        if (spawn_clock % 165 == 0) spawn_enemy(1, 134);
-
-        // Guitar smash hitbox (active during impact frames 2 & 3)
-        bool smash_active = (current_anim == ANIM_SMASH && action_lock > 0 && action_lock <= 10);
-        s16 sx1 = facing_left ? (px - 12) : (px + 36);
-        s16 sx2 = facing_left ? (px + 44) : (px + 92);
-        s16 sy1 = py + 12;
-        s16 sy2 = py + 64;
-
-        // Player body hurtbox
-        s16 px1 = px + 22;
-        s16 px2 = px + 54;
-        s16 py1 = py + 12;
-        s16 py2 = py + 60;
+        if (spawn_clock % 90 == 0) spawn_enemy(0, 130 + (random() % 40));
+        if (spawn_clock % 170 == 0) spawn_enemy(1, 135);
 
         for (u8 i = 0; i < MAX_ENEMIES; i++) {
-            if (!enemies[i].active) continue;
-            enemies[i].x += enemies[i].vx + scroll_delta;
-            enemies[i].timer++;
-
-            if (enemies[i].type == 1) {
-                if ((enemies[i].timer % 60) > 40) SPR_setFrame(enemies[i].spr, 2);
-                else SPR_setFrame(enemies[i].spr, (enemies[i].timer >> 3) & 1);
-            }
-
-            s16 ew = (enemies[i].type == 0) ? 14 : 44;
-            s16 eh = (enemies[i].type == 0) ? 14 : 42;
-            s16 ex1 = enemies[i].x + 2;
-            s16 ey1 = enemies[i].y + 2;
-            s16 ex2 = enemies[i].x + ew;
-            s16 ey2 = enemies[i].y + eh;
-
-            // Check guitar smash hit
-            if (smash_active && check_overlap(sx1, sy1, sx2, sy2, ex1, ey1, ex2, ey2)) {
-                enemies[i].active = FALSE;
-                SPR_releaseSprite(enemies[i].spr);
-                enemies[i].spr = NULL;
-                continue;
-            }
-
-            // Check enemy vs player collision
-            if (check_overlap(px1, py1, px2, py2, ex1, ey1, ex2, ey2)) {
-                damage_player((enemies[i].type == 0) ? 5 : 10);
-                enemies[i].active = FALSE;
-                SPR_releaseSprite(enemies[i].spr);
-                enemies[i].spr = NULL;
-                continue;
-            }
-
-            if (enemies[i].x < -64) {
-                enemies[i].active = FALSE;
-                SPR_releaseSprite(enemies[i].spr);
-                enemies[i].spr = NULL;
-            } else {
-                SPR_setPosition(enemies[i].spr, enemies[i].x, enemies[i].y);
+            if (enemies[i].active) {
+                enemies[i].x += enemies[i].vx;
+                enemies[i].timer++;
+                if (enemies[i].type == 1) {
+                    if ((enemies[i].timer % 60) > 40) SPR_setFrame(enemies[i].spr, 2);
+                    else SPR_setFrame(enemies[i].spr, (enemies[i].timer >> 3) & 1);
+                }
+                if (enemies[i].x < -48) {
+                    enemies[i].active = FALSE;
+                    SPR_releaseSprite(enemies[i].spr);
+                    enemies[i].spr = NULL;
+                } else {
+                    SPR_setPosition(enemies[i].spr, enemies[i].x, enemies[i].y);
+                }
             }
         }
 
