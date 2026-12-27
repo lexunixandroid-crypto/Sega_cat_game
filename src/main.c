@@ -115,7 +115,7 @@ void spawn_enemy(u8 type, s16 y) {
 int main() {
     VDP_setScreenWidth320();
     VDP_setPlaneSize(128, 32, TRUE);
-    SPR_init();
+    SPR_initEx(256);
 
     PAL_setPalette(PAL1, spr_cat.palette->data, DMA);
     PAL_setPalette(PAL2, spr_proj.palette->data, DMA);
@@ -204,11 +204,9 @@ int main() {
             action_lock--;
             anim_tick++;
             if (current_anim == ANIM_SMASH) {
-                // 4 frames across 20 ticks (5 ticks per frame)
                 anim_frame = (20 - action_lock) / 5;
                 if (anim_frame > 3) anim_frame = 3;
             } else if (current_anim == ANIM_SHOOT) {
-                // 3 frames across 15 ticks (5 ticks per frame)
                 anim_frame = (15 - action_lock) / 5;
                 if (anim_frame > 2) anim_frame = 2;
             }
@@ -243,10 +241,8 @@ int main() {
                 bullets[i].x += bullets[i].vx + scroll_delta;
                 bullets[i].anim_tick++;
                 if (bullets[i].type == 0) {
-                    // Alternate single note (0) and double note (1)
                     SPR_setFrame(bullets[i].spr, (bullets[i].anim_tick >> 3) & 1);
                 } else {
-                    // Grow wave: small (2) -> medium (3) -> big blast (4)
                     u8 wframe = 2 + (bullets[i].anim_tick / 5);
                     if (wframe > 4) wframe = 4;
                     SPR_setFrame(bullets[i].spr, wframe);
