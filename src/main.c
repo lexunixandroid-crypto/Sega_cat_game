@@ -114,7 +114,6 @@ void spawn_enemy(u8 type, s16 y) {
 
 int main() {
     VDP_setScreenWidth320();
-    // Standard 64x32 plane size (512x256) required by SGDK MAP_scrollTo!
     VDP_setPlaneSize(64, 32, TRUE);
     SPR_initEx(256);
 
