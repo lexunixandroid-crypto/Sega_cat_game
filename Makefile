@@ -1,2 +1,2 @@
-GDK ?= /opt/sgdk
+GDK ?= /sgdk
 include $(GDK)/makefile.gen
