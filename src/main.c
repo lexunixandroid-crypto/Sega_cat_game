@@ -4,11 +4,17 @@
 #define MAX_BULLETS 8
 #define MAX_ENEMIES 6
 
+#define ANIM_IDLE  0
+#define ANIM_RUN   1
+#define ANIM_SMASH 2
+#define ANIM_SHOOT 3
+
 typedef struct {
     Sprite* spr;
     s16 x, y;
     s16 vx;
     u8 type;
+    u8 anim_tick;
     bool active;
 } Bullet;
 
@@ -22,9 +28,12 @@ typedef struct {
 } Enemy;
 
 Sprite* player;
-s16 px = 40, py = 140;
-u8 anim_timer = 0;
-u8 attack_timer = 0;
+s16 px = 36, py = 136;
+bool facing_left = FALSE;
+u8 current_anim = ANIM_IDLE;
+u8 anim_frame = 0;
+u8 anim_tick = 0;
+u8 action_lock = 0;
 u8 current_stage = 0;
 
 Bullet bullets[MAX_BULLETS];
@@ -48,10 +57,12 @@ void spawn_bullet(u8 type) {
     for (u8 i = 0; i < MAX_BULLETS; i++) {
         if (!bullets[i].active) {
             bullets[i].active = TRUE;
-            bullets[i].x = px + 48;
+            bullets[i].x = facing_left ? (px - 8) : (px + 56);
             bullets[i].y = py + 24;
-            bullets[i].vx = (type == 0) ? 4 : 6;
+            bullets[i].vx = facing_left ? ((type == 0) ? -4 : -6) : ((type == 0) ? 4 : 6);
             bullets[i].type = type;
+            bullets[i].anim_tick = 0;
+            SPR_setHFlip(bullets[i].spr, facing_left);
             SPR_setAnimAndFrame(bullets[i].spr, 0, (type == 0) ? 0 : 2);
             SPR_setVisibility(bullets[i].spr, VISIBLE);
             break;
@@ -70,10 +81,10 @@ void spawn_enemy(u8 type, s16 y) {
             enemies[i].timer = 0;
             if (enemies[i].spr) SPR_releaseSprite(enemies[i].spr);
             if (type == 0) {
-                enemies[i].spr = SPR_addSprite(&spr_pick, 310, y, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
+                enemies[i].spr = SPR_addSprite(&spr_pick, 310, y, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
                 SPR_setFrame(enemies[i].spr, random() & 3);
             } else {
-                enemies[i].spr = SPR_addSprite(&spr_clerk, 310, y, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
+                enemies[i].spr = SPR_addSprite(&spr_clerk, 310, y, TILE_ATTR(PAL3, FALSE, FALSE, FALSE));
             }
             break;
         }
@@ -85,13 +96,16 @@ int main() {
     SPR_init();
 
     PAL_setPalette(PAL1, spr_cat.palette->data, DMA);
+    PAL_setPalette(PAL2, spr_proj.palette->data, DMA);
+    PAL_setPalette(PAL3, spr_clerk.palette->data, DMA);
     load_stage(0);
 
     player = SPR_addSprite(&spr_cat, px, py, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
+    SPR_setAnimAndFrame(player, ANIM_IDLE, 0);
 
     for (u8 i = 0; i < MAX_BULLETS; i++) {
         bullets[i].active = FALSE;
-        bullets[i].spr = SPR_addSprite(&spr_proj, -32, -32, TILE_ATTR(PAL1, FALSE, FALSE, FALSE));
+        bullets[i].spr = SPR_addSprite(&spr_proj, -32, -32, TILE_ATTR(PAL2, FALSE, FALSE, FALSE));
         SPR_setVisibility(bullets[i].spr, HIDDEN);
     }
 
@@ -101,20 +115,42 @@ int main() {
         u16 joy = JOY_readJoypad(JOY_1);
         bool moving = FALSE;
 
-        if (joy & BUTTON_LEFT && px > 8) { px -= 2; moving = TRUE; }
-        if (joy & BUTTON_RIGHT && px < 240) { px += 2; moving = TRUE; }
-        if (joy & BUTTON_UP && py > 110) { py -= 2; moving = TRUE; }
-        if (joy & BUTTON_DOWN && py < 156) { py += 2; moving = TRUE; }
+        if (action_lock == 0) {
+            if (joy & BUTTON_LEFT && px > 4) {
+                px -= 2;
+                moving = TRUE;
+                facing_left = TRUE;
+            }
+            if (joy & BUTTON_RIGHT && px < 236) {
+                px += 2;
+                moving = TRUE;
+                facing_left = FALSE;
+            }
+            if (joy & BUTTON_UP && py > 106) {
+                py -= 2;
+                moving = TRUE;
+            }
+            if (joy & BUTTON_DOWN && py < 154) {
+                py += 2;
+                moving = TRUE;
+            }
 
-        if (attack_timer == 0) {
             if (joy & BUTTON_A) {
-                attack_timer = 14;
-                SPR_setFrame(player, 2);
+                current_anim = ANIM_SMASH;
+                anim_frame = 0;
+                anim_tick = 0;
+                action_lock = 20;
             } else if (joy & BUTTON_B) {
-                attack_timer = 10;
+                current_anim = ANIM_SHOOT;
+                anim_frame = 0;
+                anim_tick = 0;
+                action_lock = 15;
                 spawn_bullet(0);
             } else if (joy & BUTTON_C) {
-                attack_timer = 12;
+                current_anim = ANIM_SHOOT;
+                anim_frame = 0;
+                anim_tick = 0;
+                action_lock = 15;
                 spawn_bullet(1);
             } else if (joy & BUTTON_START) {
                 current_stage = (current_stage + 1) % 3;
@@ -123,22 +159,58 @@ int main() {
             }
         }
 
-        if (attack_timer > 0) {
-            attack_timer--;
-            if (attack_timer == 7) SPR_setFrame(player, 3);
-        } else if (moving) {
-            anim_timer++;
-            SPR_setFrame(player, (anim_timer >> 3) & 1);
+        if (action_lock > 0) {
+            action_lock--;
+            anim_tick++;
+            if (current_anim == ANIM_SMASH) {
+                // 4 frames across 20 ticks (5 ticks per frame)
+                anim_frame = (20 - action_lock) / 5;
+                if (anim_frame > 3) anim_frame = 3;
+            } else if (current_anim == ANIM_SHOOT) {
+                // 3 frames across 15 ticks (5 ticks per frame)
+                anim_frame = (15 - action_lock) / 5;
+                if (anim_frame > 2) anim_frame = 2;
+            }
         } else {
-            SPR_setFrame(player, 0);
+            u8 next_anim = moving ? ANIM_RUN : ANIM_IDLE;
+            if (next_anim != current_anim) {
+                current_anim = next_anim;
+                anim_frame = 0;
+                anim_tick = 0;
+            } else {
+                anim_tick++;
+                if (current_anim == ANIM_IDLE) {
+                    if (anim_tick >= 10) {
+                        anim_tick = 0;
+                        anim_frame = (anim_frame + 1) % 3;
+                    }
+                } else if (current_anim == ANIM_RUN) {
+                    if (anim_tick >= 6) {
+                        anim_tick = 0;
+                        anim_frame = (anim_frame + 1) % 4;
+                    }
+                }
+            }
         }
 
+        SPR_setHFlip(player, facing_left);
+        SPR_setAnimAndFrame(player, current_anim, anim_frame);
         SPR_setPosition(player, px, py);
 
         for (u8 i = 0; i < MAX_BULLETS; i++) {
             if (bullets[i].active) {
                 bullets[i].x += bullets[i].vx;
-                if (bullets[i].x > 320) {
+                bullets[i].anim_tick++;
+                if (bullets[i].type == 0) {
+                    // Alternate single note (0) and double note (1)
+                    SPR_setFrame(bullets[i].spr, (bullets[i].anim_tick >> 3) & 1);
+                } else {
+                    // Grow wave: small (2) -> medium (3) -> big blast (4)
+                    u8 wframe = 2 + (bullets[i].anim_tick / 5);
+                    if (wframe > 4) wframe = 4;
+                    SPR_setFrame(bullets[i].spr, wframe);
+                }
+                if (bullets[i].x > 328 || bullets[i].x < -24) {
                     bullets[i].active = FALSE;
                     SPR_setVisibility(bullets[i].spr, HIDDEN);
                 } else {
